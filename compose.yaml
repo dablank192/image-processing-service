@@ -1,0 +1,77 @@
+version: '3.14.2'
+
+services:
+  
+  postgres_db:
+    image: postgres:15-alpine
+    container_name: my_postgres
+    restart: always
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: password123
+      POSTGRES_DB: my_image_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+
+  minio_storage:
+    image: minio/minio
+    container_name: my-minio
+    restart: always
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    command: server /data --console-address ":9001"
+    volumes:
+      - minio_data:/data 
+
+  rabbitmq_broker:
+    image: rabbitmq:3-management-alpine
+    container_name: my_rabbitmq
+    restart: always
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+
+  # ==========================================
+  # PHẦN 2: ỨNG DỤNG PYTHON CỦA BẠN
+  # ==========================================
+
+  fastapi_app:
+    build: . # Ra lệnh cho Docker tự động đọc file Dockerfile
+    container_name: my_fastapi
+    restart: always
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    volumes:
+      - .:/app
+    depends_on:
+      - postgres_db
+      - rabbitmq_broker
+      - minio_storage
+
+  celery_worker:
+    build: .
+    container_name: my_celery_worker
+    restart: always
+    command: celery -A app.service.worker:celery_app worker --loglevel=info
+    env_file:
+      - .env
+    volumes:
+      - .:/app 
+    depends_on:
+      - postgres_db
+      - rabbitmq_broker
+      - minio_storage
+
+
+volumes:
+  pg_data:
+  minio_data:
